@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 官网 0.53.75 网页发布 · 公网只读读回（S0 before；S4 after；回退后也用 before）。只发 GET，不改任何东西。
+# 官网网页发布 · 公网只读读回（S0 before；S4 after；回退后也用 before）。只发 GET，不改任何东西。
 #
 # 用法：5-public-readback.sh --record FILE before  清单 BASELINE-<BASE_VERSION>-web-files.filtered.sha256（哈希须等于记录键 BASE_FILTERED_SHA）
 #       5-public-readback.sh --record FILE after  清单 EXPECTED-web-files.filtered.sha256（哈希须等于记录键 FILTERED_SHA）
@@ -12,8 +12,8 @@
 #   2) manifest.json 不比对哈希（r2，总 PM 决定 B'）。公网响应由后端动态生成：响应头含 x-powered-by: Express，
 #      内容按域名写死绝对地址。本脚本只检查：HTTP 200、content-type 含 manifest+json、JSON 可解析、id=/app/、
 #      scope=/app/、start_url=https://<host>/app/。实际哈希与长度只记录到证据，不作失败条件；
-#      磁盘上的 manifest.json 由 1-、3-、4- 的服务器守卫按基线哈希 e69c5a61… 严格核对；
-#   3) update.json（须为 0.52.933，fb37238a…）与 OTA ZIP（f0aa3103…）逐一比对；
+#      磁盘上的 manifest.json 由 1-、3-、4- 的服务器守卫按发布记录键 MANIFEST_DISK_SHA 严格核对；
+#   3) update.json（版本与哈希取记录键 OTA_VER、OTA_JSON_SHA）与 OTA ZIP（记录键 OTA_ZIP_SHA）逐一比对；
 #   4) index.html 引用的主 JS 名称；
 #   5) 记录响应头：Content-Type、X-Powered-By、Cache-Control、Age、ETag、Last-Modified、CF-Cache-Status、X-Cache、Via、Server。
 # 结果：READBACK-OK（退出 0）；任一项不符（退出 1）；出现缓存命中迹象（退出 3）。
@@ -22,6 +22,9 @@
 # r4 要点：旧主 JS 增加哈希比对（期望哈希取自 BASELINE 清单）；深链 /app/home 只核状态码，哈希只记录，降为 WARN，不计入失败；
 #          after 模式断言 index.html 的 cache-control 与 before 记录一致（无 before 记录即失败）。
 # 读回结果的处理见 EXECUTION-ORDER.md「读回结果与回退决策」。
+# 本版增补：仅 before 模式且退出 0 时写 $OUT/READBACK-RESULT.txt（键：mode、result、base_version、record_sha256、utc、
+#          tsv_sha256_beamio_ca、tsv_sha256_www_beamio_ca），供 3 号 --before-readback 核对；退出 1、3 不写。
+#          after 模式只取 record_sha256 相同且 result=OK 的最新 readback-before-* 目录。
 # 状态：准备件（V1-DS 参数化草稿），未执行（本批仅公网 GET 与离线自检）。
 set -euo pipefail
 export LC_ALL=C
@@ -202,6 +205,17 @@ mkdir -p "$OUT"
 TMPD="$(mktemp -d)"
 trap 'rm -rf "$TMPD"' EXIT
 
+# after 模式：取最新的、READBACK-RESULT.txt 含 result=OK 且 record_sha256 与本次记录相同的 readback-before-* 目录（失败的 before 不参与）
+BSEL=""
+if [ "$MODE" = after ]; then
+  REC_SHA="$(hash_file "$RECORD")"
+  while IFS= read -r cand; do
+    cand="${cand%/}"
+    rr="$cand/READBACK-RESULT.txt"
+    if [ -f "$rr" ] && [ ! -L "$rr" ] && grep -qx 'result=OK' "$rr" && grep -qx "record_sha256=$REC_SHA" "$rr"; then BSEL="$cand"; break; fi
+  done < <(ls -1d "$DIR"/readback-before-*/ 2>/dev/null | LC_ALL=C sort -r || true)
+fi
+
 total_fail=0; total_cache=0
 for base in https://beamio.ca/app https://www.beamio.ca/app; do
   host="$(printf '%s' "$base" | awk -F/ '{print $3}')"
@@ -308,11 +322,10 @@ for base in https://beamio.ca/app https://www.beamio.ca/app; do
   # after 模式（r4）：index.html 的 cache-control 必须与 before 记录一致（以 before 为准；无 before 记录即失败）
   cc_now="$(awk -F'\t' 'NR>1 && $1=="index.html"{print $9}' "$TSV")"
   if [ "$MODE" = after ]; then
-    bdir="$(ls -1d "$DIR"/readback-before-*/ 2>/dev/null | tail -n 1 || true)"
-    if [ -z "$bdir" ] || [ ! -f "$bdir/$host.tsv" ]; then
-      echo "   index.html cache-control: no before record for $host under $DIR (fail closed)"; host_fail=$((host_fail+1))
+    if [ -z "$BSEL" ] || [ ! -f "$BSEL/$host.tsv" ]; then
+      echo "   index.html cache-control: no before record with result=OK and this record_sha256 under $DIR (fail closed)"; host_fail=$((host_fail+1))
     else
-      cc_before="$(awk -F'\t' 'NR>1 && $1=="index.html"{print $9}' "$bdir/$host.tsv")"
+      cc_before="$(awk -F'\t' 'NR>1 && $1=="index.html"{print $9}' "$BSEL/$host.tsv")"
       if [ "$cc_now" = "$cc_before" ]; then
         echo "   index.html cache-control unchanged vs before record ($cc_before) OK"
       else
@@ -329,5 +342,17 @@ if [ "$total_fail" -ne 0 ]; then
 fi
 if [ "$total_cache" -ne 0 ]; then
   echo "READBACK-CACHE-UNCERTAIN ($MODE) cache_hits=$total_cache: 哈希相符但存在缓存命中迹象，不能判定源站已更新。evidence=$OUT" >&2; exit 3
+fi
+# 只有 before 模式且退出 0 才写结果文件；3 号据此核对（退出 1、3 不写）
+if [ "$MODE" = before ]; then
+  {
+    printf 'mode=before\n'
+    printf 'result=OK\n'
+    printf 'base_version=%s\n' "$BASE_VERSION"
+    printf 'record_sha256=%s\n' "$(hash_file "$RECORD")"
+    printf 'utc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    printf 'tsv_sha256_beamio_ca=%s\n' "$(hash_file "$OUT/beamio.ca.tsv")"
+    printf 'tsv_sha256_www_beamio_ca=%s\n' "$(hash_file "$OUT/www.beamio.ca.tsv")"
+  } > "$OUT/READBACK-RESULT.txt"
 fi
 echo "READBACK-OK ($MODE) $(date -u +%Y-%m-%dT%H:%M:%SZ) evidence=$OUT"

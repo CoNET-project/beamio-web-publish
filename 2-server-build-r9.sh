@@ -18,7 +18,7 @@
 #     B-1 冻结源码 QA 检查不再运行冻结树内的检查器。检查器与清单取自冻结提交的 blob，sha 须等于钉死值，复制到冻结树之外的 $REL_DIR/qa-tool/ 后运行；正式检查不带 --list。
 #     B-2 冻结提交内 scripts/qa-freeze-check.js 与 scripts/qa-identifier-list.json 的 sha 须等于钉死值，否则 BUILD-BLOCKED。
 #     §7-3 报告核对：verdict、commit、tree、tool/list sha256、list.source 为 export、totalHits、pathHits.total、gateCount 与 hitsByGate、pgp.explicitFalse、scripts／exempt／list／scan 各类 issues 为空、filesByRoot（各根 > 0 且不低于基线）、binarySkipped（文件、大小、sha256 集合与钉死集合相等，新增或变化须人工复核）。
-#     §7-4 祖先负控：祖先须为钉死的 e66735a8（记录键必须相等），标签 qa-instrumented-0.53.80 须解析为该 sha；用钉死清单以 --list 只读扫描，须 FAIL 且 totalHits == 2156、pathHits.total == 81、scripts.issues == 7、hitsByRoot、filesByRoot、hitsByGate 与实测精确相等。
+#     §7-4 祖先负控：祖先须为钉死的 e66735a8（记录键必须相等）；用钉死清单以 --list 只读扫描，须 FAIL 且 totalHits == 2156、pathHits.total == 81、scripts.issues == 7、hitsByRoot、filesByRoot、hitsByGate 与实测精确相等。
 #     自包含负控同样改用 qa-tool 副本运行（不带 --list），报告须 list.source 为 export。
 #     filesByRoot 基线与 binarySkipped 钉死集合取自 B1+v6 合并模拟（未推送，本地提交 e7e6cbca）的实测值，属临时钉定；B1 实际冻结提交产生后须按独审规则重钉。
 #     §7-4 说明：独审表中 vendor/conet-chat-sdk/scripts 为 22，本次对 e66735a8 实测为 23（git ls-tree 同为 23），以实测为准。
@@ -34,10 +34,14 @@
 #       工作树副本与冻结 blob 逐字节核对仍在 QA 门之前。
 # 源只来自 GitHub 公共仓库的指定完整提交（禁止上传本机构建件、源码、依赖或预构建产物）。
 # 脚本不内置任何版本或发布哈希：预期值只来自参数和冻结记录（--record），或由 --capture 产出待审的预期值。
+#   本版增补：构建得到的 manifest.json 的 sha256 须等于记录键 MANIFEST_DISK_SHA（accept 早门，列入 derived_compared；capture 亦须存在该文件）。
+#   本版修订（记录送达核对）：accept 模式新增必填参数 --record-sha256 <64 位小写哈希>。读取记录内容、克隆与任何构建动作之前，
+#     先对 --record 文件求 sha256 并与该参数比对；不等即 BUILD-BLOCKED（exit 1），不建构建目录。参数缺失或格式不对为用法错误（exit 2）；
+#     --capture 不接受该参数（exit 2）。记录只作为纯数据文件核对，本脚本从不执行记录内容。
 # 冻结提交必须含 scripts/qa-freeze-check.js 与 scripts/qa-identifier-list.json；缺任一即 BUILD-BLOCKED。
 #
 # 用法：
-#   2-server-build-r9.sh --commit <40位完整提交> --version <x.y.z> --record <26键冻结记录> [--run <编号>]
+#   2-server-build-r9.sh --commit <40位完整提交> --version <x.y.z> --record <26键冻结记录> --record-sha256 <64位小写哈希> [--run <编号>]
 #   2-server-build-r9.sh --commit <40位完整提交> --version <x.y.z> --run <编号> --capture
 #     --capture 必须带 --run（否则其目录名与 accept 目录冲突，accept 会被拒绝）。
 #     --capture 只产出待审的构建派生键（out/CAPTURED-values.txt，11 键），不写 BUILD-ACCEPTED，不构成通过。
@@ -65,13 +69,16 @@ QA_LIST_SHA_PIN=afe7b512bc13fcc027febb6714e6d39449b51740d700e0f0db7f071e6e78d623
 QA_ANC_COMMIT_PIN=e66735a87566f324583277048e1b20583a19f2eb
 QA_ANC_HITS_PIN=2156
 
-COMMIT=""; VERSION=""; RECORD=""; RUN=""; MODE=accept
-REL_DIR=""; CREATED=0
+COMMIT=""; VERSION=""; RECORD=""; RECORD_SHA256=""; RUN=""; MODE=accept
+REL_DIR=""; CREATED=0; PRIV_DIR=""; REC_COPY=""
 NEG_NOTE="not run (capture mode)"; NEG_COMMIT=""; PLANT_FILE=""; PLANT_ID=""; NEG_REPORT_SHA=""
 NEGCTL_ANCESTOR_COMMIT=""; NEGCTL_EXPECTED_HITS=""; ANC_NOTE=""; ANC_REPORT_SHA=""
 
 on_exit() {
   rc=$?
+  # 记录副本只由本脚本创建：退出时只删除该副本文件及其私有目录（rmdir 仅删空目录，不删其他内容）。
+  if [ -n "$REC_COPY" ]; then rm -f "$REC_COPY" || true; fi
+  if [ -n "$PRIV_DIR" ]; then rmdir "$PRIV_DIR" 2>/dev/null || true; fi
   if [ "$rc" -ne 0 ] && [ "$CREATED" -eq 1 ] && [ -d "$REL_DIR" ] && [ ! -f "$REL_DIR/out/BUILD-ACCEPTED.txt" ]; then
     failed="$REL_DIR.failed-$(date -u +%Y%m%dT%H%M%SZ)"
     mv "$REL_DIR" "$failed"
@@ -85,7 +92,7 @@ fail() { echo "BUILD-BLOCKED: $*" >&2; exit 1; }
 usage() {
   cat >&2 <<'EOF'
 用法：
-  2-server-build-r9.sh --commit <40位完整提交> --version <x.y.z> --record <26键冻结记录> [--run <编号>]
+  2-server-build-r9.sh --commit <40位完整提交> --version <x.y.z> --record <26键冻结记录> --record-sha256 <64位小写哈希> [--run <编号>]
   2-server-build-r9.sh --commit <40位完整提交> --version <x.y.z> --run <编号> --capture
 EOF
   exit 2
@@ -186,6 +193,7 @@ while [ $# -gt 0 ]; do
     --commit)  [ $# -ge 2 ] || usage; COMMIT="$2";  shift 2 ;;
     --version) [ $# -ge 2 ] || usage; VERSION="$2"; shift 2 ;;
     --record)  [ $# -ge 2 ] || usage; RECORD="$2";  shift 2 ;;
+    --record-sha256) [ $# -ge 2 ] || usage; RECORD_SHA256="$2"; shift 2 ;;
     --run)     [ $# -ge 2 ] || usage; RUN="$2";     shift 2 ;;
     --capture) MODE=capture; shift ;;
     -h|--help) usage ;;
@@ -198,10 +206,27 @@ done
 [ -z "$RUN" ] || [[ "$RUN" =~ ^[A-Za-z0-9._-]+$ ]] || usage_fail "--run may contain only letters, digits, dot, underscore and dash"
 if [ "$MODE" = capture ]; then
   [ -z "$RECORD" ] || usage_fail "--capture and --record are mutually exclusive"
+  [ -z "$RECORD_SHA256" ] || usage_fail "--record-sha256 is not allowed with --capture"
   [ -n "$RUN" ] || usage_fail "--capture requires --run <编号> (otherwise its directory name collides with the accept directory)"
 else
   [ -n "$RECORD" ] || usage_fail "--record <26-key frozen record> is required (--capture only produces values for review)"
   [ -f "$RECORD" ] || usage_fail "record file not found"
+  [ -n "$RECORD_SHA256" ] || usage_fail "--record-sha256 <64 lowercase hex> is required with --record (the sha256 registered for this record)"
+  [[ "$RECORD_SHA256" =~ ^[0-9a-f]{64}$ ]] || usage_fail "--record-sha256 must be 64 lowercase hexadecimal characters"
+  [ ! -L "$RECORD" ] || usage_fail "record is a symlink: $RECORD"
+fi
+
+# ---- 记录副本与 sha256 门（早于克隆与任何构建动作）----
+# 记录只读一次：门处把 --record 复制到脚本私有临时目录（不在 REL_DIR 内；门不过时不建构建目录），
+# 之后 load_record 与 BUILD-ACCEPTED 一律只用该副本。副本 sha256 不等于 --record-sha256 即 BUILD-BLOCKED：记录内容不被解析。
+if [ "$MODE" = accept ]; then
+  PRIV_DIR="$(mktemp -d "${TMPDIR:-/tmp}/beamio-rec.XXXXXXXX")" || fail "cannot create a private temp directory for the record copy"
+  REC_COPY="$PRIV_DIR/${RECORD##*/}"
+  (umask 077; cp -- "$RECORD" "$REC_COPY") || fail "record cannot be copied: $RECORD"
+  chmod 400 "$REC_COPY"
+  REC_FILE_SHA="$(sha_of "$REC_COPY")" || fail "record copy cannot be read for sha256"
+  [ "$REC_FILE_SHA" = "$RECORD_SHA256" ] || fail "record sha256 differs from --record-sha256 (record not parsed; no build directory created): actual=$REC_FILE_SHA expected=$RECORD_SHA256"
+  echo "RECORD-SHA256-OK $REC_FILE_SHA"
 fi
 
 # ---- 发布记录：1–5 号共用的 26 键，唯一的预期值来源 ----
@@ -211,7 +236,7 @@ fi
 # 参数 COMMIT、VERSION 先保存；记录读入后两者须与参数一致，随后恢复为参数值，避免被记录覆盖。
 ARG_COMMIT="$COMMIT"; ARG_VERSION="$VERSION"
 if [ "$MODE" = accept ]; then
-  load_record "$RECORD"
+  load_record "$REC_COPY"
   [ "$COMMIT" = "$ARG_COMMIT" ] || fail "record COMMIT differs from --commit"
   [ "$VERSION" = "$ARG_VERSION" ] || fail "record VERSION differs from --version"
 fi
@@ -559,6 +584,11 @@ expect "filtered manifest" "$FILTERED_ACT" "${FILTERED_SHA:-}"
 UPDATE_ACT="$(sha_of "$W/update.json")"
 INDEX_ACT="$(sha_of "$W/index.html")"
 expect "index.html" "$INDEX_ACT" "${NEW_INDEX_SHA:-}"
+# ---- MANIFEST BEGIN 磁盘 manifest.json 早门（accept 专用；构建阶段即核对，不等到切换）----
+[ -f "$W/manifest.json" ] || fail "build manifest.json missing from web build"
+MANIFEST_ACT="$(sha_of "$W/manifest.json")"
+expect "manifest.json" "$MANIFEST_ACT" "${MANIFEST_DISK_SHA:-}"
+# ---- MANIFEST END ----
 expect "main bundle name" "$MAIN_NAME" "${NEW_MAIN:-}"
 MAIN_ACT="$(sha_of "$W/static/js/$MAIN_NAME")"
 expect "main bundle" "$MAIN_ACT" "${NEW_MAIN_SHA:-}"
@@ -598,6 +628,10 @@ EOF
 fi
 # ---- CAPTURE END ----
 
+# ---- 写 BUILD-ACCEPTED 前：副本须仍与登记 sha256 一致；不一致即 BUILD-BLOCKED，不写 BUILD-ACCEPTED ----
+REC_COPY_SHA_NOW="$(sha_of "$REC_COPY")" || fail "record copy cannot be read for sha256 before BUILD-ACCEPTED"
+[ "$REC_COPY_SHA_NOW" = "$RECORD_SHA256" ] || fail "record copy sha256 differs from --record-sha256 before BUILD-ACCEPTED (no BUILD-ACCEPTED written): actual=$REC_COPY_SHA_NOW expected=$RECORD_SHA256"
+
 cat > "$REL_DIR/out/BUILD-ACCEPTED.txt" <<EOF
 BUILD-ACCEPTED ${VERSION}
 mode=accept
@@ -605,10 +639,10 @@ run=${RUN:-none}
 commit=${COMMIT}
 tree=${TREE_ACT}
 parent=${PARENT_ACT}
-record_sha256=$(sha_of "$RECORD")
+record_sha256=${REC_COPY_SHA_NOW}
 record_keys=26 (shared with 1-5)
-derived_compared=VERSION COMMIT TREE PARENT LOCK_ROOT_SHA LOCK_SDK_SHA RAW_SHA FILTERED_SHA NEW_MAIN NEW_MAIN_SHA NEW_INDEX_SHA
-review_inputs_format_only=BASE_VERSION BASE_COMMIT10 BASE_MAIN BASE_RAW_SHA BASE_FILTERED_SHA BASE_INDEX_SHA BASE_PUBLISH_COUNT MANIFEST_DISK_SHA OTA_VER OTA_JSON_SHA OTA_ZIP_NAME OTA_ZIP_SHA
+derived_compared=VERSION COMMIT TREE PARENT LOCK_ROOT_SHA LOCK_SDK_SHA RAW_SHA FILTERED_SHA NEW_MAIN NEW_MAIN_SHA NEW_INDEX_SHA MANIFEST_DISK_SHA
+review_inputs_format_only=BASE_VERSION BASE_COMMIT10 BASE_MAIN BASE_RAW_SHA BASE_FILTERED_SHA BASE_INDEX_SHA BASE_PUBLISH_COUNT OTA_VER OTA_JSON_SHA OTA_ZIP_NAME OTA_ZIP_SHA
 review_inputs_fact_checked=PUBLISH_COUNT (equal to the filtered manifest line count ${FILTERED_LINES}; S-5)
 review_inputs_checked_by_negative_control=NEGCTL_ANCESTOR_COMMIT (strict ancestor of the frozen commit) NEGCTL_EXPECTED_HITS (equals the measured ancestor totalHits)
 lock_root_sha256=${LOCK_ROOT_ACT}

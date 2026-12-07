@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 官网 0.53.75 网页发布 · 第 1 步预检（只读；不改线上，不写 APP_DIR）。
-# 用法：1-server-precheck.sh pre --record FILE     S1：构建之前。只要求 0.53.74 基线与线上状态，不要求 BUILD-ACCEPTED。
+# 官网网页发布 · 第 1 步预检（只读；不改线上，不写 APP_DIR；版本与基线由发布记录决定）。
+# 用法：1-server-precheck.sh pre --record FILE     S1：构建之前。只要求发布记录中的基线版本（BASE_VERSION）与线上状态，不要求 BUILD-ACCEPTED。
 #       1-server-precheck.sh post --record FILE    S3：构建之后、切换之前。额外核对 BUILD-ACCEPTED 与构建树。
 # 在目标主机以 peter 运行。全部通过才输出 PRECHECK-*-OK；任一不符即非零退出。不改预期值，不换用其他清单。
 # 状态：准备件（V1-DS 参数化草稿），未执行。
@@ -136,7 +136,7 @@ remote_line="$(gitc ls-remote "$REPO_URL" "$REF")"
 [ "$remote_line" = "$(printf '%s\t%s' "$COMMIT" "$REF")" ] || fail "remote $REF is not $COMMIT (got: $remote_line)"
 echo "GITHUB-REF-OK $REF=$COMMIT"
 
-# ---- 2) 0.53.74 线上基线清单（S1 与 S3 都必须存在且哈希相符） ----
+# ---- 2) 线上基线清单（BASE_VERSION；S1 与 S3 都必须存在且哈希相符） ----
 BASE_RAW="$BASE_REL_DIR/out/web-files.sha256"
 [ -f "$BASE_RAW" ] || fail "${BASE_VERSION} baseline list absent: $BASE_RAW (fail closed; owner must supply or decide)"
 [ "$(sha_of "$BASE_RAW")" = "$BASE_RAW_SHA" ] || fail "baseline raw manifest hash mismatch"
@@ -145,7 +145,7 @@ grep -v '  \./update\.json$' "$BASE_RAW" > "$WORK/base-filtered.sha256"
 [ "$(sha_of "$WORK/base-filtered.sha256")" = "$BASE_FILTERED_SHA" ] || fail "baseline filtered hash mismatch"
 echo "BASELINE-LIST-OK raw=$BASE_RAW_SHA filtered=$BASE_FILTERED_SHA"
 
-# ---- 3) 线上目录：105 个文件逐一等于 0.53.74 基线；OTA 不变 ----
+# ---- 3) 线上目录：BASE_PUBLISH_COUNT 个文件逐一等于基线（BASE_VERSION）；OTA 不变 ----
 [ -d "$APP_DIR" ] && [ ! -L "$APP_DIR" ] || fail "APP_DIR missing or a symlink: $APP_DIR"
 symlinks="$(find "$APP_DIR" -type l)" || fail "cannot list symlinks under APP_DIR"
 [ -z "$symlinks" ] || fail "symlinks under APP_DIR: $symlinks"

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# 官网 0.53.75 网页发布 · 定向回退（备用）：只在真实故障且另获授权时使用。
+# 官网网页发布 · 定向回退（备用）：只在真实故障且另获授权时使用。
 # 用法：4-server-targeted-rollback.sh <备份ID> --confirm <备份ID> --record FILE（备份ID 形如 beamio-<VERSION>-<COMMIT10>-YYYYMMDD）
 # 只放回第 3 步替换过的既有文件（changed.list，本版预期为 index.html 与 asset-manifest.json），index.html 最后。
-# 不做整目录恢复；不删除任何文件（第 3 步新增的 main.d20d3ece.js 等保留，旧 index 不引用它们）；不写 update.json，不写任何 ZIP。
-# 回退后立即运行 5-public-readback.sh before，应全部回到 0.53.74 基线。
+# 不做整目录恢复；不删除任何文件（第 3 步新增的主 JS 等保留，旧 index 不引用它们）；不写 update.json，不写任何 ZIP。
+# 回退后立即运行 5-public-readback.sh before，应全部回到发布记录中的基线（BASE_VERSION）。
 #
 # r4 要点：
 #   - LOCK_HELD：只有取得 $HOME/pwa-backups/.switch.lock（与 3- 同一把锁）之后，on_exit 才会清理本实例登记的临时文件。
@@ -180,7 +180,7 @@ cmp -s "$WORK/stat-paths.txt" "$WORK/changed-sorted.txt" || fail "stat-before.ts
 bad_mode="$(awk '{print $4}' "$BK/stat-before.tsv" | grep -Ev "$MODE_RE" || true)"
 [ -z "$bad_mode" ] || fail "stat-before.tsv has a non-octal mode: $bad_mode"
 ( cd "$BK/replaced" && sha256sum --strict --quiet -c "$BK/replaced.sha256" ) || fail "backup file hashes do not match the recorded values"
-# 每个备份文件必须等于 0.53.74 基线中的同路径哈希
+# 每个备份文件必须等于基线（BASE_VERSION）中的同路径哈希
 awk 'NR==FNR{ b[$2]=$1; next } { if (b[$2] != $1) { print "BASELINE-MISMATCH " $2; bad++ } } END{ exit bad+0 }' \
   "$BK/baseline-${BASE_VERSION}.filtered.sha256" "$BK/replaced.sha256" || fail "a backup entry is not the ${BASE_VERSION} baseline"
 echo "BACKUP-VERIFIED $(wc -l < "$BK/replaced.sha256" | tr -d ' ') files = ${BASE_VERSION} baseline (strict); path sets and modes consistent"
@@ -227,7 +227,7 @@ done < "$BK/changed.list"
 restore_one index.html
 echo "RESTORE-OK $(wc -l < "$BK/changed.list" | tr -d ' ') files; index.html restored last"
 
-# ---- 4) 守卫：整体 105 文件（--strict）回到 0.53.74 基线；磁盘 manifest.json（写入后再核）、OTA 与 ZIP 未变 ----
+# ---- 4) 守卫：整体 BASE_PUBLISH_COUNT 个文件（--strict）回到基线（BASE_VERSION）；磁盘 manifest.json（写入后再核）、OTA 与 ZIP 未变 ----
 ( cd "$APP_DIR" && sha256sum --strict --quiet -c "$BK/baseline-${BASE_VERSION}.filtered.sha256" ) || fail "post-rollback: live does not equal the full ${BASE_VERSION} baseline"
 [ "$(sha_of "$APP_DIR/manifest.json")" = "$MANIFEST_DISK_SHA" ] || fail "disk manifest.json is not the ${BASE_VERSION} baseline after rollback (strict; PM decision required)"
 [ "$(sha_of "$APP_DIR/update.json")" = "$OTA_JSON_SHA" ] || fail "update.json changed"
