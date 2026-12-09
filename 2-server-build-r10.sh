@@ -23,7 +23,7 @@
 #     filesByRoot 基线与 binarySkipped 钉死集合取自 B1+v6 合并模拟（未推送，本地提交 e7e6cbca）的实测值，属临时钉定；B1 实际冻结提交产生后须按独审规则重钉。
 #     §7-4 说明：独审表中 vendor/conet-chat-sdk/scripts 为 22，本次对 e66735a8 实测为 23（git ls-tree 同为 23），以实测为准。
 #   r9 修订（PM 2026-12-06 裁定；独审 REVIEW-web-publish-r7-20261206 B1、N1、N5 与 J163）：
-#     绑定冻结提交：QA_FROZEN_COMMIT_PIN=74c7e8f01fb1d43437e2706dfeae0ed671ceb2a4（origin/main 已推送）。--commit 不等于该值即 usage 错误（exit 2）。
+#     绑定冻结提交：QA_FROZEN_COMMIT_PIN=76a391727f124810d47b48b0348a3fe1034059bd（origin/main 已推送）。--commit 不等于该值即 usage 错误（exit 2）。
 #       e7e6cbca 为模拟合并，不存在于 beamio-UI，已废弃，不再作为冻结候选。
 #     B1 删除标签依赖：不再要求 qa-instrumented-0.53.80 标签存在（标签不推送）。祖先负控只用提交哈希 e66735a8…，
 #       须为冻结提交的严格祖先（merge-base 校验），用钉死清单以 --list 只读扫描，须 FAIL 且 totalHits 2156、pathHits 81、scripts.issues 7 及三个分布与实测精确相等。
@@ -63,7 +63,7 @@ REPO_URL=https://github.com/CoNET-project/beamio-UI.git
 STRICT_RE='^[0-9a-f]{64}  \./[A-Za-z0-9._/-]+$'
 # ---- r7：QA 检查器与清单钉死值（独审 §7，B-1、B-2）与负控钉死值（§7-4）----
 # 检查器与清单以冻结提交 blob 为准；sha 必须等于下列钉死值，复制到冻结树之外的 $REL_DIR/qa-tool/ 后运行，且正式检查不带 --list。
-QA_FROZEN_COMMIT_PIN=74c7e8f01fb1d43437e2706dfeae0ed671ceb2a4
+QA_FROZEN_COMMIT_PIN=76a391727f124810d47b48b0348a3fe1034059bd
 QA_TOOL_SHA_PIN=9f4e0317a5f79f5b433941b59d02fadfe0d0b2f13d1d956716b660aaf0bc5905
 QA_LIST_SHA_PIN=afe7b512bc13fcc027febb6714e6d39449b51740d700e0f0db7f071e6e78d623
 QA_ANC_COMMIT_PIN=e66735a87566f324583277048e1b20583a19f2eb
@@ -201,7 +201,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || usage_fail "--commit must be a full 40-character lowercase commit SHA"
-[ "$COMMIT" = "$QA_FROZEN_COMMIT_PIN" ] || usage_fail "--commit must be the pinned frozen commit $QA_FROZEN_COMMIT_PIN (r9)"
+[ "$COMMIT" = "$QA_FROZEN_COMMIT_PIN" ] || usage_fail "--commit must be the pinned frozen commit $QA_FROZEN_COMMIT_PIN (r10)"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || usage_fail "--version must be x.y.z"
 [ -z "$RUN" ] || [[ "$RUN" =~ ^[A-Za-z0-9._-]+$ ]] || usage_fail "--run may contain only letters, digits, dot, underscore and dash"
 if [ "$MODE" = capture ]; then

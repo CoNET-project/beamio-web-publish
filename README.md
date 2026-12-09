@@ -4,7 +4,7 @@
 
 文件：
 
-- `2-server-build-r9.sh`：第 2 步，在服务器上从完整提交构建 PWA 发布件（锁定依赖、构建、生成清单）。
+- `2-server-build-r10.sh`：第 2 步，在服务器上从完整提交构建 PWA 发布件（锁定依赖、构建、生成清单）。
 - `downstream/1-server-precheck-r3.sh`：第 1 步，发布前预检（`pre`），以及第 2 步产出后的复核（`post`）。
 - `downstream/3-server-backup-and-switch-r4.sh`：第 3 步，备份既有线上文件并切换到新构建。
 - `downstream/4-server-targeted-rollback-r4.sh`：定向回退，仅放回第 3 步替换过的既有文件，不做整目录恢复。
