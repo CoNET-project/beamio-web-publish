@@ -23,7 +23,7 @@
 #     filesByRoot 基线与 binarySkipped 钉死集合取自 B1+v6 合并模拟（未推送，本地提交 e7e6cbca）的实测值，属临时钉定；B1 实际冻结提交产生后须按独审规则重钉。
 #     §7-4 说明：独审表中 vendor/conet-chat-sdk/scripts 为 22，本次对 e66735a8 实测为 23（git ls-tree 同为 23），以实测为准。
 #   r9 修订（PM 2026-12-06 裁定；独审 REVIEW-web-publish-r7-20261206 B1、N1、N5 与 J163）：
-#     绑定冻结提交：QA_FROZEN_COMMIT_PIN=76a391727f124810d47b48b0348a3fe1034059bd（origin/main 已推送）。--commit 不等于该值即 usage 错误（exit 2）。
+#     绑定冻结提交：PWA 0.53.84，提交 732633d5423b81c3ce1e69839ad8d15db732e705。--commit 不等于该值即 usage 错误（exit 2）。
 #       e7e6cbca 为模拟合并，不存在于 beamio-UI，已废弃，不再作为冻结候选。
 #     B1 删除标签依赖：不再要求 qa-instrumented-0.53.80 标签存在（标签不推送）。祖先负控只用提交哈希 e66735a8…，
 #       须为冻结提交的严格祖先（merge-base 校验），用钉死清单以 --list 只读扫描，须 FAIL 且 totalHits 2156、pathHits 81、scripts.issues 7 及三个分布与实测精确相等。
@@ -63,8 +63,8 @@ REPO_URL=https://github.com/CoNET-project/beamio-UI.git
 STRICT_RE='^[0-9a-f]{64}  \./[A-Za-z0-9._/-]+$'
 # ---- r7：QA 检查器与清单钉死值（独审 §7，B-1、B-2）与负控钉死值（§7-4）----
 # 检查器与清单以冻结提交 blob 为准；sha 必须等于下列钉死值，复制到冻结树之外的 $REL_DIR/qa-tool/ 后运行，且正式检查不带 --list。
-QA_FROZEN_COMMIT_PIN=76a391727f124810d47b48b0348a3fe1034059bd
-QA_TOOL_SHA_PIN=9f4e0317a5f79f5b433941b59d02fadfe0d0b2f13d1d956716b660aaf0bc5905
+QA_FROZEN_COMMIT_PIN=732633d5423b81c3ce1e69839ad8d15db732e705
+QA_TOOL_SHA_PIN=fd7b60b28c45e90ed7d378b4f8b7b0edb8f432a3540179fc394c0346bbabef0b
 QA_LIST_SHA_PIN=afe7b512bc13fcc027febb6714e6d39449b51740d700e0f0db7f071e6e78d623
 QA_ANC_COMMIT_PIN=e66735a87566f324583277048e1b20583a19f2eb
 QA_ANC_HITS_PIN=2156
@@ -327,7 +327,7 @@ cat > "$REL_DIR/out/qa-verify.js" <<'JS'
 // r7（独审 §7-3）：list.source、pathHits、各类 issues、filesByRoot 基线、binarySkipped 钉死集合。
 const fs = require('fs')
 const [reportPath, commit, tree, toolSha, listSha] = process.argv.slice(2)
-const PIN_TOOL = '9f4e0317a5f79f5b433941b59d02fadfe0d0b2f13d1d956716b660aaf0bc5905'
+const PIN_TOOL = 'fd7b60b28c45e90ed7d378b4f8b7b0edb8f432a3540179fc394c0346bbabef0b'
 const PIN_LIST = 'afe7b512bc13fcc027febb6714e6d39449b51740d700e0f0db7f071e6e78d623'
 // filesByRoot 基线（74c7e8f0 的 v6 实测钉定，见文件头 r9 说明）：每根须 > 0 且不低于基线
 const FILES_BASE = {"(root)":10,"vendor/conet-chat-sdk (top)":5,"src":913,"vendor/conet-chat-sdk/src":43,"public":41,"scripts":8,"vendor/conet-chat-sdk/scripts":23}
@@ -471,12 +471,12 @@ if [ "$MODE" = accept ]; then
 // 祖先负控报告核对（r7，独审 §7-4）：祖先钉死为 e66735a8；--list 使用钉死清单只读扫描；FAIL；命中与分布与实测精确相等。
 const fs = require('fs')
 const [reportPath, ancCommit, expectedHits, toolSha, listSha] = process.argv.slice(2)
-const PIN_TOOL = '9f4e0317a5f79f5b433941b59d02fadfe0d0b2f13d1d956716b660aaf0bc5905'
+const PIN_TOOL = 'fd7b60b28c45e90ed7d378b4f8b7b0edb8f432a3540179fc394c0346bbabef0b'
 const PIN_LIST = 'afe7b512bc13fcc027febb6714e6d39449b51740d700e0f0db7f071e6e78d623'
 const ANC = 'e66735a87566f324583277048e1b20583a19f2eb'
 const HITS = 2156, PATH_HITS = 81, SCRIPT_ISSUES = 7
-const HITS_BY_ROOT = {"(root)":28,"vendor/conet-chat-sdk (top)":0,"src":2087,"vendor/conet-chat-sdk/src":24,"public":0,"scripts":4,"vendor/conet-chat-sdk/scripts":13}
-const FILES_BY_ROOT = {"(root)":10,"vendor/conet-chat-sdk (top)":5,"src":936,"vendor/conet-chat-sdk/src":43,"public":41,"scripts":8,"vendor/conet-chat-sdk/scripts":23}
+const HITS_BY_ROOT = {"(root)":28,"vendor/conet-chat-sdk (top)":0,"src":2087,"vendor/conet-chat-sdk/src":24,"public":0,"scripts":4,"tools":0,"vendor/conet-chat-sdk/scripts":13}
+const FILES_BY_ROOT = {"(root)":10,"vendor/conet-chat-sdk (top)":5,"src":936,"vendor/conet-chat-sdk/src":43,"public":41,"scripts":8,"tools":0,"vendor/conet-chat-sdk/scripts":23}
 const HITS_BY_GATE = {"G01_QA_PREFIX_IDENT":967,"G02_QA_UPPER_CONST":163,"G03_QA_CAMEL_INFIX":251,"G04_BEAMIO_QA_GLOBAL":6,"G05_QA_FLAGS_GLOBAL":1,"G06_VERIFY_TRACE_GLOBAL":3,"G07_BOOT_MARKER":2,"G08_BOOT_TRACE_SWITCH":8,"G09_QA_STATE_TAG":1,"G10_QA_LOCALSTORAGE_KEY":1,"G12_REACT_APP_KEYS":172,"G13_READ_QA_FLAG":1,"G14_QA_EXPORT_NAMES":556,"G15_QA_SEPARATOR_TOKEN":24}
 const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x)
 const eqObj = (a, b) => isObj(a) && Object.keys(a).length === Object.keys(b).length && Object.keys(b).every((k) => a[k] === b[k])
